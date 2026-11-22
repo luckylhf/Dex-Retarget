@@ -26,9 +26,31 @@ python3.12 -m venv .venv
 
 目录搬迁后重新创建虚拟环境，不复制 `.venv`。运行依赖见 [pyproject.toml](pyproject.toml)，验证环境的版本快照见 [requirements-lock.txt](requirements-lock.txt)。
 
-以上命令适用于完整源码目录。单独安装 wheel 或源码分发包时，须另备机器人资产，并设置 `DEX_FRAX_ASSETS`。LAFAN/SOMA 另需参考几何表；SMPL-X 另需人体模型与依赖。准备方法见 [输入规范](docs/INPUTS.md)。
+完整 Git 源码目录自带机器人资产和两个示例输入。单独安装 wheel 或源码分发包时，须另备机器人资产并设置 `DEX_FRAX_ASSETS`。Linux 批处理还需可用的 systemd 用户会话。详见 [输入规范](docs/INPUTS.md) 和 [批处理运行前准备](docs/BATCH.md#运行前准备)。
 
-使用顺序是：**安装环境 → 准备对应来源的输入与模型 → 选择单文件或批处理 → 查看执行状态与质量报告**。附带的 nobody BVH 可直接用于首次转换；LAFAN/SOMA 和 SMPL-X 须先备齐上述额外文件。Linux 批处理还需可用的 systemd 用户会话，见[运行前准备](docs/BATCH.md#运行前准备)。
+### 按输入准备外部文件
+
+| 输入 | 另外需要准备的文件 | 放置位置 |
+|---|---|---|
+| 附带的 `nobody.bvh`（`--source mocap`） | 无 | 使用仓库自带的机器人资产 |
+| SMPL-X（`--source smplx`） | 与输入性别匹配的 `SMPLX_NEUTRAL.npz`、`SMPLX_MALE.npz` 或 `SMPLX_FEMALE.npz`。`gbtc.pt` 用中性模型。 | `${SMPLX_MODEL_DIR}/smplx/` |
+| LAFAN1 BVH（`--source lafan`） | `lafan1_surfaces.json` | `src/dex_frax/v8/reference/lafan1_surfaces.json` |
+| SOMA BVH（`--source soma`） | `soma_surfaces.json` | `src/dex_frax/v8/reference/soma_surfaces.json` |
+
+SMPL-X 需要安装 `.[smplx]`，也可复用已有的 SMPL-X Python 环境。`SMPLX_MODEL_DIR` 指向包含 `smplx/` 子目录的父目录。模型权重须按许可从官方渠道取得。[SMPL-X 模型下载](https://smpl-x.is.tue.mpg.de/) · [环境和模型配置](docs/INPUTS.md#smpl-x)
+
+LAFAN1 和 SOMA 的参考几何表须按来源许可另行取得。上表是 Git 源码安装的位置。wheel 安装时，放入实际安装包的 `dex_frax/v8/reference/` 目录。[参考表来源与许可](src/dex_frax/v8/reference/SOURCE_GEOMETRY.md) · [查找 wheel 的参考目录](docs/INPUTS.md#bvh)
+
+### Git 干净安装验证
+
+在 macOS arm64 上，从 GitHub 克隆 0.8.4 的 `d884297`，按上述步骤新建 Python 3.12.14 环境并安装 README 固定的 Frax 提交。CLI 和 `pip check` 均通过。两条示例用默认 `fast` 和足部接触 v2 跑完整动作。
+
+| 示例 | 导出帧数 | 验收结果 |
+|---|---:|---|
+| `nobody.bvh` | 1,158 帧，50 Hz | `review`，仍有自碰撞 |
+| `gbtc.pt` | 699 帧，50 Hz | `review`，仍有自碰撞、关节抖动和持续手臂姿态偏差 |
+
+两条均导出 `motion.npz`。训练文件 `training.npz` 只在验收为 `accepted` 时生成。`nobody.bvh` 也完成了 `explain`，并在 macOS 桌面图形会话中生成了 MP4 和 GIF。
 
 ## 转换动作
 
@@ -75,9 +97,13 @@ BVH 来源使用 `lafan`、`soma` 或 `mocap`；`mocap` 需要已适配的骨架
 
 `preview` 只接受转换结果中的 `motion.pkl`，不能直接播放这些参考 NPZ；它们用于数值对照，不代表当前 `accepted` 结论。
 
-SMPL-X 输入先按 [输入规范](docs/INPUTS.md#smpl-x) 配置 `SMPLX_PYTHON` 和 `SMPLX_MODEL_DIR`，再运行：
+跑 `gbtc.pt` 时，在新环境中安装 SMPL-X 依赖，把模型目录改为自己准备权重的位置，再检查和转换：
 
 ```sh
+.venv/bin/python -m pip install -e '.[smplx]'
+export SMPLX_PYTHON="$PWD/.venv/bin/python"
+export SMPLX_MODEL_DIR="/path/to/body_models"
+
 .venv/bin/dex-frax check-input examples/smplx/gbtc/gbtc.pt \
   --smplx-python "$SMPLX_PYTHON" --input-fps 30
 .venv/bin/dex-frax convert examples/smplx/gbtc/gbtc.pt outputs/gbtc \
